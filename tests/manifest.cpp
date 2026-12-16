@@ -3,7 +3,7 @@
 #include <cassert>
 
 int main(int argc,char** argv) {
-    if (argc==1) return; // The integration test supplies the rendered directories.
+    if (argc==1) return 0; // The integration test supplies the rendered directories.
     assert(argc==5);
     std::filesystem::path root=argv[2];
     int start=std::stoi(argv[3]),end=std::stoi(argv[4]);
