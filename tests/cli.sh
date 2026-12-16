@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+expect_exit() {
+    expected=$1
+    shift
+    actual=0
+    "$@" || actual=$?
+    if [ "$actual" -ne "$expected" ]; then
+        echo "$*: expected $expected, got $actual" >&2
+        exit 1
+    fi
+}
+
+test "$(./graybox --version)" = "$(git rev-parse HEAD)"
+expect_exit 2 ./graybox
+expect_exit 2 ./graybox doctor extra
+
+bin=$(mktemp -d)
+trap 'rm -f "$bin/ffmpeg"; rmdir "$bin"' EXIT
+PATH="$bin" expect_exit 6 ./graybox doctor
+
+cat > "$bin/ffmpeg" <<'EOF'
+#!/bin/sh
+case "$*" in
+    -version) exit 0 ;;
+    "-hide_banner -encoders")
+        echo " V....D libx264rgb  libx264 RGB"
+        echo " V....D $encoder  H.264"
+        exit "$status" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$bin/ffmpeg"
+export encoder=other status=0
+PATH="$bin" expect_exit 6 ./graybox doctor
+encoder=libx264
+PATH="$bin" expect_exit 0 ./graybox doctor
+status=1
+PATH="$bin" expect_exit 6 ./graybox doctor
+echo "CLI checks passed"
