@@ -1,5 +1,6 @@
 #include "raster.h"
 #include "eval.h"
+#include "png.h"
 
 #include <algorithm>
 
@@ -40,12 +41,13 @@ struct Edge {
 
 struct Raster {
     const Settings& s;
+    Pass pass;
     Image image;
     std::vector<double> depth;
-    explicit Raster(const Settings& settings) : s(settings),image(s.width,s.height),depth(s.width*s.height) {
+    Raster(const Settings& settings,Pass mode) : s(settings),pass(mode),image(s.width,s.height),depth(s.width*s.height) {
         for (int y=0;y<s.height;++y) {
             double t=double(y)/(s.height-1);
-            Color sky=s.skyTop*(1-t)+s.skyBottom*t;
+            Color sky=pass==Pass::Ids || pass==Pass::Depth ? Color{} : s.skyTop*(1-t)+s.skyBottom*t;
             for (int x=0;x<s.width;++x) image.pixel(x,y,sky);
         }
     }
@@ -69,7 +71,13 @@ struct Raster {
             if (inv<=previous) continue;
             previous=inv;
             Color pixel=color;
-            if (s.fog) {
+            if (pass==Pass::Depth) {
+                double grey=255/(1+.1/inv);
+                pixel={grey,grey,grey};
+            } else if (pass==Pass::Wire) {
+                auto edge=[](const Edge& e,double d){return d*d<.49*(e.dx*e.dx+e.dy*e.dy);};
+                pixel=edge(e0,u)||edge(e1,v)||edge(e2,w) ? Color{197,229,239} : color*.35;
+            } else if (pass==Pass::Guide && s.fog) {
                 double f=std::clamp((1/inv-s.fogStart)/(s.fogEnd-s.fogStart),0.,1.);
                 pixel=pixel*(1-f)+s.fogColor*f;
             }
@@ -79,9 +87,9 @@ struct Raster {
 };
 }
 
-Image draw(const Mesh& mesh,const Camera& camera,const Settings& s) {
+Image draw(const Mesh& mesh,const Camera& camera,const Settings& s,Pass pass) {
     View view(camera,s);
-    Raster raster(s);
+    Raster raster(s,pass);
     Vec3 sun=unit(s.sun);
     for (auto& t:mesh) {
         Vec3 input[]={view.cameraSpace(t.a),view.cameraSpace(t.b),view.cameraSpace(t.c)};
@@ -90,15 +98,27 @@ Image draw(const Mesh& mesh,const Camera& camera,const Settings& s) {
         if (count<3) continue;
         Vec3 normal=unit(cross(t.b-t.a,t.c-t.a));
         double light=s.ambient+(1-s.ambient)*std::max(0.,dot(normal,sun));
+        constexpr Color ids[]={{114,135,102},{120,125,153},{244,183,56},{242,62,58},
+                               {49,151,245},{174,88,209},{31,226,190}};
+        auto color=pass==Pass::Ids ? ids[int(t.group)] : t.color*light;
         for (int i=0;i<count;++i) polygon[i]=view.project(polygon[i]);
         for (int i=2;i<count;++i)
-            raster.triangle(polygon[0],polygon[i-1],polygon[i],t.color*light);
+            raster.triangle(polygon[0],polygon[i-1],polygon[i],color);
     }
     return std::move(raster.image);
 }
 
-Image frame(const Scene& scene,const Timeline& timeline,int number) {
+Image frame(const Scene& scene,const Timeline& timeline,int number,Style style) {
     auto [index,local]=timeline.locate(number);
     auto camera=evaluate(scene.shots[index-1],local);
-    return draw(geometry(scene,number,index,local),camera,scene.settings);
+    auto image=draw(geometry(scene,number,index,local),camera,scene.settings,style.pass);
+    if (style.overlay) {
+        int scale=std::max(1,image.w/640);
+        int fps=scene.settings.fps, seconds=number/fps;
+        auto tc=padded(seconds/3600,2)+":"+padded(seconds/60%60,2)+":"+
+                padded(seconds%60,2)+":"+padded(number%fps,2);
+        label(image,0,0,scale,scene.shots[index-1].name);
+        label(image,0,image.h-11*scale,scale,"F "+padded(number,6)+"  "+tc);
+    }
+    return image;
 }

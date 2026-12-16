@@ -12,6 +12,7 @@ namespace {
 namespace fs=std::filesystem;
 
 struct Options {
+    Style style;
     bool json=false,strict=false,force=false;
     int shot=0,number=-1;
     double scale=1;
@@ -43,6 +44,14 @@ Options options(const std::string& cmd,int argc,char** argv) {
         else if (cmd!="still") throw Failure(2,"unknown option: "+a);
         else if (a=="--out") o.out=next();
         else if (a=="--force") o.force=true;
+        else if (a=="--overlay") o.style.overlay=true;
+        else if (a=="--pass") {
+            auto mode=next();
+            if (mode=="wire") o.style.pass=Pass::Wire;
+            else if (mode=="depth") o.style.pass=Pass::Depth;
+            else if (mode=="ids") o.style.pass=Pass::Ids;
+            else if (mode!="guide") throw Failure(2,"unknown pass: "+mode);
+        }
         else if (a=="--shot") o.shot=integer(next(),1);
         else if (a=="--frame") o.number=integer(next(),0);
         else if (a=="--at") o.at=next();
@@ -71,7 +80,7 @@ int still(const Scene& scene,const Timeline& t,const Options& o) {
         else throw Failure(2,"invalid --at");
         name="still_sh"+padded(o.shot,2)+"_"+at+".png";
     } else name="still_f"+padded(n,6)+".png";
-    auto bytes=png(frame(scene,t,n));
+    auto bytes=png(frame(scene,t,n,o.style));
     fs::path path=o.out.empty() ? versionDir(scene.name)/name : fs::path(o.out);
     prepare(path,o.force);
     save(path,bytes.data(),bytes.size());
