@@ -18,7 +18,7 @@ expect_exit 2 ./graybox doctor extra
 
 bin=$(mktemp -d)
 trap 'rm -f "$bin/ffmpeg"; rmdir "$bin"' EXIT
-PATH="$bin" expect_exit 6 ./graybox doctor
+expect_exit 6 env PATH="$bin" ./graybox doctor
 
 cat > "$bin/ffmpeg" <<'EOF'
 #!/bin/sh
@@ -33,9 +33,9 @@ esac
 EOF
 chmod +x "$bin/ffmpeg"
 export encoder=other status=0
-PATH="$bin" expect_exit 6 ./graybox doctor
+expect_exit 6 env PATH="$bin" ./graybox doctor
 encoder=libx264
-PATH="$bin" expect_exit 0 ./graybox doctor
+expect_exit 0 env PATH="$bin" ./graybox doctor
 status=1
-PATH="$bin" expect_exit 6 ./graybox doctor
+expect_exit 6 env PATH="$bin" ./graybox doctor
 echo "CLI checks passed"
