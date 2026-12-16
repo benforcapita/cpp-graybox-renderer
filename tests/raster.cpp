@@ -21,6 +21,11 @@ int main(int argc,char** argv) {
     assert(img.rgb[center+1]==255 && img.rgb.front()!=img.rgb[63*64*3]);
     std::reverse(mesh.begin(),mesh.end());
     assert(draw(mesh,c,scene.settings).rgb==img.rgb);
+    auto ids=draw(mesh,c,scene.settings,Pass::Ids);
+    auto depth=draw(mesh,c,scene.settings,Pass::Depth);
+    assert(ids.rgb[center]==244 && ids.rgb.front()==0);
+    assert(depth.rgb[center]==depth.rgb[center+1] && depth.rgb[center]>0);
+    assert(draw(mesh,c,scene.settings,Pass::Wire).rgb!=img.rgb);
     Mesh near={{{-1,-1,3},{1,-1,3},{0,1,4.2},{1,2,3},Group::Prop}};
     assert(draw(near,c,scene.settings).rgb[center]==1);
     scene.settings.fog=true;
