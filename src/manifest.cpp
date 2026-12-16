@@ -1,4 +1,5 @@
 #include "manifest.h"
+#include "encode.h"
 
 #include <algorithm>
 #include <chrono>
@@ -72,12 +73,22 @@ void render(const Scene& scene,const Timeline& t,const RenderOptions& o,
     };
     // Limit in-flight image memory and collect hashes in frame order.
     auto policy=o.threads==1 ? launch::deferred : launch::async;
-    for (int i=first;i<=last;i+=o.threads) {
+    for (int i=first;o.pngs && i<=last;i+=o.threads) {
         vector<future<Json>> batch;
         for (int n=i;n<=min(last,i+o.threads-1);++n) batch.push_back(async(policy,produce,n));
         for (auto& result:batch) outputs.push_back(result.get());
     }
     manifest["outputs"]=std::move(outputs);
+    if (o.mp4) {
+        flush();
+        manifest["ffmpeg_version"]=ffmpegVersion();
+        auto name=scene.name+"-"+o.style.name()+(o.shot ? "-sh"+padded(o.shot,2) : "")+".mp4";
+        if (o.pngs) encode(dir/sub,first,last-first+1,scene.settings.fps,dir/name,o.force);
+        else streamVideo(scene.settings,first,last,dir/name,o.force,
+                         [&](int n){return frame(scene,t,n,o.style);});
+        std::get<Json::Array>(manifest["outputs"].value).emplace_back(
+            Json::Object{{"path",name},{"sha256",fileHash(dir/name)}});
+    }
     manifest["status"]="COMPLETE";
     flush();
     cout << last-first+1 << " frames: " << path.string() << '\n';

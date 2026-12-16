@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstring>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 
@@ -36,12 +37,8 @@ void compress(State& state,const uint8_t* block) {
     State result{a,b,c,d,e,f,g,h};
     for (size_t i=0;i<8;++i) state[i]+=result[i];
 }
-}
-
-std::string sha256(const void* data,size_t size) {
-    State s{0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-    auto p=static_cast<const uint8_t*>(data);
-    uint64_t bits=uint64_t(size)*8;
+constexpr State initial{0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+std::string finish(State s,const uint8_t* p,size_t size,uint64_t bits) {
     while (size>=64) { compress(s,p); p+=64; size-=64; }
     uint8_t tail[128]{};
     if (size) std::memcpy(tail,p,size);
@@ -54,4 +51,22 @@ std::string sha256(const void* data,size_t size) {
     out << std::hex << std::setfill('0');
     for (auto word:s) out << std::setw(8) << word;
     return out.str();
+}
+}
+
+std::string sha256(const void* data,size_t size) {
+    return finish(initial,static_cast<const uint8_t*>(data),size,uint64_t(size)*8);
+}
+
+std::string fileHash(const std::filesystem::path& file) {
+    std::ifstream input(file,std::ios::binary);
+    State state=initial;
+    uint8_t block[65536];
+    uint64_t bytes=0;
+    while (input.read(reinterpret_cast<char*>(block),sizeof block)) {
+        for (size_t i=0;i<sizeof block;i+=64) compress(state,block+i);
+        bytes+=sizeof block;
+    }
+    if (!input.eof() || input.bad()) throw Failure(5,"cannot hash "+file.string());
+    return finish(state,block,input.gcount(),(bytes+input.gcount())*8);
 }

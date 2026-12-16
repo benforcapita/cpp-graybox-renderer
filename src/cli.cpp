@@ -3,18 +3,19 @@
 #include "timeline.h"
 #include "png.h"
 #include "manifest.h"
+#include "encode.h"
 
 #include <charconv>
-#include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <unistd.h>
 
 namespace {
 namespace fs=std::filesystem;
 
 struct Options : RenderOptions {
     bool json=false,strict=false;
-    int number=-1;
+    int number=-1,fps=0;
     std::string at;
 };
 
@@ -38,11 +39,13 @@ Options options(const std::string& cmd,int argc,char** argv) {
                 throw Failure(2,"missing value for "+a);
             return argv[i];
         };
-        if (a=="--strict") o.strict=true;
+        if (cmd=="encode" && a=="--fps") o.fps=integer(next(),1);
+        else if (cmd!="encode" && a=="--strict") o.strict=true;
         else if ((cmd=="validate" || cmd=="info") && a=="--json") o.json=true;
-        else if (cmd!="still" && cmd!="render") throw Failure(2,"unknown option: "+a);
+        else if (cmd=="validate" || cmd=="info") throw Failure(2,"unknown option: "+a);
         else if (a=="--out") o.out=next();
         else if (a=="--force") o.force=true;
+        else if (cmd=="encode") throw Failure(2,"unknown option: "+a);
         else if (a=="--overlay") o.style.overlay=true;
         else if (a=="--pass") {
             auto mode=next();
@@ -51,13 +54,15 @@ Options options(const std::string& cmd,int argc,char** argv) {
             else if (mode=="ids") o.style.pass=Pass::Ids;
             else if (mode!="guide") throw Failure(2,"unknown pass: "+mode);
         }
+        else if (cmd=="sheet") throw Failure(2,"unknown option: "+a);
         else if (a=="--shot") o.shot=integer(next(),1);
         else if (cmd=="still" && a=="--frame") o.number=integer(next(),0);
         else if (cmd=="still" && a=="--at") o.at=next();
         else if (cmd=="render" && a=="--start") o.start=integer(next(),0);
         else if (cmd=="render" && a=="--frames") o.count=integer(next(),1);
         else if (cmd=="render" && a=="--threads") o.threads=integer(next(),1);
-        else if (cmd=="render" && a=="--png") o.pngs=true;
+        else if (cmd=="render" && (a=="--png" || a=="--no-png")) o.pngs=a=="--png";
+        else if (cmd=="render" && (a=="--mp4" || a=="--no-mp4")) o.mp4=a=="--mp4";
         else if (a=="--scale") {
             std::string v=next();
             if (v=="0.5") o.scale=.5;
@@ -65,6 +70,8 @@ Options options(const std::string& cmd,int argc,char** argv) {
             else if (v!="1" && v!="1.0") throw Failure(2,"scale must be 1, 0.5 or 0.25");
         } else throw Failure(2,"unknown option: "+a);
     }
+    if ((!o.pngs && !o.mp4) || (seen.count("--png") && seen.count("--no-png")) ||
+        (seen.count("--mp4") && seen.count("--no-mp4"))) throw Failure(2,"invalid output selection");
     return o;
 }
 
@@ -98,18 +105,15 @@ constexpr auto compiler = "GCC " __VERSION__;
 #endif
 
 int doctor() {
-    // Only fixed probes go to the command processor, never CLI or scene data.
-    const bool ffmpeg = std::system("ffmpeg -version >/dev/null 2>&1") == 0;
-    const bool x264 = ffmpeg && std::system(R"(
-        encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null) || exit 1
-        while read -r flags name description; do
-            if [ "$name" = libx264 ]; then exit 0; fi
-        done <<EOF
-$encoders
-EOF
-        exit 1
-    )") == 0;
-    const bool writable = std::system("test -w .") == 0;
+    bool ffmpeg=false,x264=false;
+    try {
+        ffmpegVersion();
+        ffmpeg=true;
+        x264=hasEncoder();
+    } catch (const Failure& e) {
+        std::cerr << e.what() << '\n';
+    }
+    const bool writable=access(".",W_OK)==0;
 
     std::cout << "Compiler: " << compiler << " (C++17)\n"
               << "FFmpeg: " << (ffmpeg ? "present" : "missing or failed") << '\n'
@@ -132,7 +136,13 @@ int run_cli(int argc, char* argv[]) try {
         }
     }
     std::string cmd=argc>1 ? argv[1] : "";
-    if (argc>=3 && (cmd=="validate" || cmd=="info" || cmd=="still" || cmd=="render")) {
+    if (argc>=3 && cmd=="encode") {
+        auto o=options(cmd,argc,argv);
+        if (!o.fps || o.fps>120 || o.out.empty()) throw Failure(2,"encode DIR --fps 1..120 --out FILE.mp4");
+        encode(argv[2],0,0,o.fps,o.out,o.force);
+        return 0;
+    }
+    if (argc>=3 && (cmd=="validate" || cmd=="info" || cmd=="still" || cmd=="render" || cmd=="sheet")) {
         auto o=options(cmd,argc,argv);
         bool json=o.json;
         std::vector<Issue> issues;
@@ -147,7 +157,9 @@ int run_cli(int argc, char* argv[]) try {
             if (json && (cmd=="validate" || !i.warning)) report.emplace_back(Json::Object{{"path",i.path},{"message",i.message},{"warning",i.warning}});
             else std::cerr << (i.warning ? "warning: " : "") << i.path << ": " << i.message << '\n';
         }
-        if (valid && (cmd=="still" || cmd=="render")) {
+        if (valid && cmd=="sheet") {
+            sheet(scene,Timeline(scene),o.style,o.out,o.force);
+        } else if (valid && (cmd=="still" || cmd=="render")) {
             scene.settings.width=int(scene.settings.width*o.scale);
             scene.settings.height=int(scene.settings.height*o.scale);
             if (cmd=="still") return still(scene,Timeline(scene),o);
@@ -160,7 +172,7 @@ int run_cli(int argc, char* argv[]) try {
         else if (valid) std::cout << "Valid: " << scene.name << '\n';
         return valid ? 0 : 3;
     }
-    std::cerr << "Usage: graybox --version | doctor | validate|info|still|render SCENE [options]\n";
+    std::cerr << "Usage: graybox --version | doctor | validate|info|still|render|sheet SCENE [options] | encode DIR --fps N --out FILE.mp4\n";
     return 2;
 } catch (const Failure& e) {
     std::cerr << e.what() << '\n';
