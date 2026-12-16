@@ -1,5 +1,6 @@
 #include "cli.h"
 #include "scene.h"
+#include "timeline.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -47,7 +48,8 @@ int run_cli(int argc, char* argv[]) try {
             return doctor();
         }
     }
-    if (argc>=3 && std::string_view(argv[1])=="validate") {
+    std::string cmd=argc>1 ? argv[1] : "";
+    if (argc>=3 && (cmd=="validate" || cmd=="info")) {
         bool json=false, strict=false;
         for (int i=3;i<argc;++i) {
             std::string arg=argv[i];
@@ -64,14 +66,18 @@ int run_cli(int argc, char* argv[]) try {
         bool valid=true;
         for (auto& i:issues) {
             valid &= i.warning;
-            if (json) report.emplace_back(Json::Object{{"path",i.path},{"message",i.message},{"warning",i.warning}});
+            if (json && (cmd=="validate" || !i.warning)) report.emplace_back(Json::Object{{"path",i.path},{"message",i.message},{"warning",i.warning}});
             else std::cerr << (i.warning ? "warning: " : "") << i.path << ": " << i.message << '\n';
         }
-        if (json) std::cout << Json(report).dump() << '\n';
+        if (valid && cmd=="info") {
+            Timeline t(scene);
+            if (json) std::cout << t.info(scene).dump() << '\n';
+            else t.print(scene);
+        } else if (json) std::cout << Json(report).dump() << '\n';
         else if (valid) std::cout << "Valid: " << scene.name << '\n';
         return valid ? 0 : 3;
     }
-    std::cerr << "Usage: graybox --version | doctor | validate SCENE [--json] [--strict]\n";
+    std::cerr << "Usage: graybox --version | doctor | validate|info SCENE [--json] [--strict]\n";
     return 2;
 } catch (const Failure& e) {
     std::cerr << e.what() << '\n';
