@@ -205,6 +205,10 @@ Scene validate(const Json& root, std::vector<Issue>& issues, bool strict) {
         c.fields({"position","target","lens_mm","roll_deg","keys"},{"position","target"});
         s.camera={c["position"].vec(),c["target"].vec(),c["lens_mm"].number(35,5,300),c["roll_deg"].number(0)};
         s.keys=keys(c["keys"],s.frames,true);
+        bool moving=any_of(s.keys.begin(),s.keys.end(),[](const Key& k){ return k.position || k.target; });
+        Vec3 delta=s.camera.target-s.camera.position;
+        if (!moving && c["target"].j && c["position"].j && !delta.x && !delta.y && !delta.z)
+            c["target"].error("camera position and target coincide");
         scene.shots.push_back(std::move(s));
     });
     if (total==0 || total>limit) r["shots"].error("expected 1 frame to 10 minutes");
