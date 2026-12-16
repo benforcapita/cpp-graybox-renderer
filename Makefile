@@ -23,5 +23,6 @@ build/test-%: tests/%.cpp $(filter-out build/main.o build/cli.o,$(objects)) | bu
 test: graybox $(units)
 	@set -e; for unit in $(units); do echo "$$unit"; ./$$unit; done
 	sh tests/cli.sh
+	sh tests/golden.sh
 
 -include $(wildcard build/*.d)

@@ -63,6 +63,11 @@ void render(const Scene& scene,const Timeline& t,const RenderOptions& o,
         fs::rename(tmp,path);
     };
     flush();
+    if (o.pngs) {
+        if (fs::is_symlink(dir/"frames") || fs::is_symlink(dir/sub))
+            throw Failure(5,"output frame directory is a symbolic link");
+        fs::create_directories(dir/sub);
+    }
     Json::Array outputs;
     auto produce=[&](int number) {
         auto name=sub/("frame_"+padded(number,6)+".png");
