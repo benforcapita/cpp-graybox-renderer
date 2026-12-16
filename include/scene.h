@@ -6,6 +6,9 @@
 #include <set>
 
 struct Vec3 { double x=0, y=0, z=0; };
+inline Vec3 operator+(Vec3 a,Vec3 b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+inline Vec3 operator-(Vec3 a,Vec3 b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+inline Vec3 operator*(Vec3 a,double k) { return {a.x*k,a.y*k,a.z*k}; }
 using Color = Vec3;
 struct Transform {
     Vec3 position, rotation, scale{1,1,1};
