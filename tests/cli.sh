@@ -17,7 +17,12 @@ expect_exit 2 ./graybox
 expect_exit 2 ./graybox doctor extra
 
 bin=$(mktemp -d)
-trap 'rm -f "$bin/ffmpeg"; rmdir "$bin"' EXIT
+trap 'rm -f "$bin/ffmpeg" "$bin/bad"; rmdir "$bin"' EXIT
+expect_exit 4 ./graybox validate "$bin/missing"
+for file in tests/invalid/*.json; do
+    expect_exit 3 ./graybox validate "$file" --json > "$bin/bad"
+    grep -F "\"path\":\"$(basename "$file" .json)\"" "$bin/bad" >/dev/null
+done
 expect_exit 6 env PATH="$bin" ./graybox doctor
 
 cat > "$bin/ffmpeg" <<'EOF'
