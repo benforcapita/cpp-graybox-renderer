@@ -1,4 +1,5 @@
 #include "cli.h"
+#include "scene.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -35,7 +36,7 @@ EOF
 
 }  // namespace
 
-int run_cli(int argc, char* argv[]) {
+int run_cli(int argc, char* argv[]) try {
     if (argc == 2) {
         const std::string_view command = argv[1];
         if (command == "--version") {
@@ -46,6 +47,36 @@ int run_cli(int argc, char* argv[]) {
             return doctor();
         }
     }
-    std::cerr << "Usage: graybox --version | doctor\n";
+    if (argc>=3 && std::string_view(argv[1])=="validate") {
+        bool json=false, strict=false;
+        for (int i=3;i<argc;++i) {
+            std::string arg=argv[i];
+            if (arg=="--json") json=true;
+            else if (arg=="--strict") strict=true;
+            else throw Failure(2,"unknown option: "+arg);
+        }
+        std::vector<Issue> issues;
+        auto text=readScene(argv[2]);
+        Scene scene;
+        try { scene=validate(Json::parse(text),issues,strict); }
+        catch (const JsonError& e) { issues.push_back({"$",e.what(),false}); }
+        Json::Array report;
+        bool valid=true;
+        for (auto& i:issues) {
+            valid &= i.warning;
+            if (json) report.emplace_back(Json::Object{{"path",i.path},{"message",i.message},{"warning",i.warning}});
+            else std::cerr << (i.warning ? "warning: " : "") << i.path << ": " << i.message << '\n';
+        }
+        if (json) std::cout << Json(report).dump() << '\n';
+        else if (valid) std::cout << "Valid: " << scene.name << '\n';
+        return valid ? 0 : 3;
+    }
+    std::cerr << "Usage: graybox --version | doctor | validate SCENE [--json] [--strict]\n";
     return 2;
+} catch (const Failure& e) {
+    std::cerr << e.what() << '\n';
+    return e.code;
+} catch (const std::exception& e) {
+    std::cerr << "Internal error: " << e.what() << '\n';
+    return 7;
 }
