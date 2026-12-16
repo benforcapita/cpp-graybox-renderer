@@ -2,6 +2,7 @@
 #include "scene.h"
 #include "timeline.h"
 #include "png.h"
+#include "manifest.h"
 
 #include <charconv>
 #include <cstdlib>
@@ -11,12 +12,10 @@
 namespace {
 namespace fs=std::filesystem;
 
-struct Options {
-    Style style;
-    bool json=false,strict=false,force=false;
-    int shot=0,number=-1;
-    double scale=1;
-    std::string at,out;
+struct Options : RenderOptions {
+    bool json=false,strict=false;
+    int number=-1;
+    std::string at;
 };
 
 int integer(const std::string& s,int minimum) {
@@ -41,7 +40,7 @@ Options options(const std::string& cmd,int argc,char** argv) {
         };
         if (a=="--strict") o.strict=true;
         else if ((cmd=="validate" || cmd=="info") && a=="--json") o.json=true;
-        else if (cmd!="still") throw Failure(2,"unknown option: "+a);
+        else if (cmd!="still" && cmd!="render") throw Failure(2,"unknown option: "+a);
         else if (a=="--out") o.out=next();
         else if (a=="--force") o.force=true;
         else if (a=="--overlay") o.style.overlay=true;
@@ -53,8 +52,12 @@ Options options(const std::string& cmd,int argc,char** argv) {
             else if (mode!="guide") throw Failure(2,"unknown pass: "+mode);
         }
         else if (a=="--shot") o.shot=integer(next(),1);
-        else if (a=="--frame") o.number=integer(next(),0);
-        else if (a=="--at") o.at=next();
+        else if (cmd=="still" && a=="--frame") o.number=integer(next(),0);
+        else if (cmd=="still" && a=="--at") o.at=next();
+        else if (cmd=="render" && a=="--start") o.start=integer(next(),0);
+        else if (cmd=="render" && a=="--frames") o.count=integer(next(),1);
+        else if (cmd=="render" && a=="--threads") o.threads=integer(next(),1);
+        else if (cmd=="render" && a=="--png") o.pngs=true;
         else if (a=="--scale") {
             std::string v=next();
             if (v=="0.5") o.scale=.5;
@@ -129,7 +132,7 @@ int run_cli(int argc, char* argv[]) try {
         }
     }
     std::string cmd=argc>1 ? argv[1] : "";
-    if (argc>=3 && (cmd=="validate" || cmd=="info" || cmd=="still")) {
+    if (argc>=3 && (cmd=="validate" || cmd=="info" || cmd=="still" || cmd=="render")) {
         auto o=options(cmd,argc,argv);
         bool json=o.json;
         std::vector<Issue> issues;
@@ -144,10 +147,11 @@ int run_cli(int argc, char* argv[]) try {
             if (json && (cmd=="validate" || !i.warning)) report.emplace_back(Json::Object{{"path",i.path},{"message",i.message},{"warning",i.warning}});
             else std::cerr << (i.warning ? "warning: " : "") << i.path << ": " << i.message << '\n';
         }
-        if (valid && cmd=="still") {
+        if (valid && (cmd=="still" || cmd=="render")) {
             scene.settings.width=int(scene.settings.width*o.scale);
             scene.settings.height=int(scene.settings.height*o.scale);
-            return still(scene,Timeline(scene),o);
+            if (cmd=="still") return still(scene,Timeline(scene),o);
+            render(scene,Timeline(scene),o,text,GRAYBOX_COMMIT);
         } else if (valid && cmd=="info") {
             Timeline t(scene);
             if (json) std::cout << t.info(scene).dump() << '\n';
@@ -156,7 +160,7 @@ int run_cli(int argc, char* argv[]) try {
         else if (valid) std::cout << "Valid: " << scene.name << '\n';
         return valid ? 0 : 3;
     }
-    std::cerr << "Usage: graybox --version | doctor | validate|info|still SCENE [options]\n";
+    std::cerr << "Usage: graybox --version | doctor | validate|info|still|render SCENE [options]\n";
     return 2;
 } catch (const Failure& e) {
     std::cerr << e.what() << '\n';
