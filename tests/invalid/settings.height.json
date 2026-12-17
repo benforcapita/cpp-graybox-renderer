@@ -1,0 +1,1 @@
+{"format": "graybox-scene", "version": 1, "name": "test", "objects": [{"id": "a", "type": "box"}], "shots": [{"name": "one", "frames": 4, "camera": {"position": [1, 2, 3], "target": [0, 0, 0]}}], "settings": {"height": 4097}}
